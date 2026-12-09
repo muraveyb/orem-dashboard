@@ -508,20 +508,9 @@ function seedData(){
 
 // Для пользователей, у которых уже есть сохранённые данные без объектов ССК-Инвест —
 // добавляем 4 базовых ГТП, чтобы вкладка не была пустой
+// Раньше здесь автоматически добавлялись объекты ССК-Инвест, если их не было.
+// Из-за этого удалённые объекты возвращались при загрузке — функция отключена, список берём как есть.
 function ensureInvestData(projects){
-  const hasInvest = projects.some(p=>p.company==='ССК-Инвест');
-  if(!hasInvest){
-    const invest_in_process_raw = [
-      {name:'ГТП Причал', on_stop:false, docs:{}, notes:[]},
-      {name:'ГТП Утяшево', on_stop:false, docs:{}, notes:[]},
-      {name:'ГТП Ожогино', on_stop:false, docs:{}, notes:[]},
-      {name:'ГТП 102 опора', on_stop:false, docs:{}, notes:[]}
-    ];
-    invest_in_process_raw.forEach(o=>{
-      const documents = DOC_ORDER.map(d=>({doc:d, status:'нет'}));
-      projects.push({id:uid(), company:'ССК-Инвест', status:'in_process', name:o.name, on_stop:o.on_stop, documents, notes:o.notes});
-    });
-  }
   return projects;
 }
 
@@ -540,21 +529,13 @@ function migrateDocs(projects){
 }
 
 async function loadState(){
-  console.log('🔄 loadState: начало загрузки');
-  
-  // Пытаемся загрузить с Supabase
+  // 1. Supabase: если ответил — это источник правды, даже если таблица пуста
   if (supabaseClient) {
     try {
-      console.log('🔄 loadState: пытаюсь загрузить с Supabase...');
       setSyncStatus('syncing');
       const { data, error } = await supabaseClient.from('projects').select('*');
-      
-      console.log('🔄 loadState: ответ Supabase', { error, dataLength: data?.length });
-      
       if (error) throw error;
       if (data && data.length > 0) {
-        console.log('✓ loadState: загружено', data.length, 'объектов с Supabase');
-        // Нормализуем данные - удаляем служебные поля
         const normalized = data.map(p => {
           const item = { ...p };
           delete item.created_at;
@@ -564,32 +545,33 @@ async function loadState(){
         state.projects = ensureInvestData(migrateDocs(normalized));
         setSyncStatus('synced');
         render();
-        console.log('✓ loadState: данные загружены и отрендерены');
         return;
       }
-    } catch(e) {
+      // Таблица пуста: ничего не подставляем и ничего не отправляем
+      state.projects = [];
+      setSyncStatus('synced');
+      render();
+      showFlashHint('В базе нет объектов');
+      return;
+    } catch (e) {
       console.error('❌ loadState Supabase error:', e);
       setSyncStatus('offline');
     }
   }
-  
-  console.log('🔄 loadState: fallback на localStorage');
-  
-  // Fallback на localStorage
-  try{
+
+  // 2. Supabase недоступен: показываем локальную копию из браузера (только чтение, без отправки)
+  try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if(raw){
-      console.log('✓ loadState: найдены данные в localStorage');
+    if (raw) {
       state.projects = ensureInvestData(migrateDocs(JSON.parse(raw)));
-      await saveState();
       render();
+      showFlashHint('Нет связи с базой — показана локальная копия');
       return;
     }
-  }catch(e){ console.error('❌ loadState localStorage error', e); }
-  
-  console.log('🌱 loadState: используются seed данные (первая загрузка)');
-  state.projects = seedData();
-  await saveState();
+  } catch (e) { console.error('❌ loadState localStorage error', e); }
+
+  // 3. Ничего нет: пустой список, демо-данные не создаются
+  state.projects = [];
   render();
 }
 
@@ -689,7 +671,7 @@ async function ensureSaveDirHandle(forcePick){
 let saveTimer;
 async function saveState(){
   try{
-    if (supabaseClient && syncStatus !== 'offline') {
+    if (supabaseClient) {
       setSyncStatus('syncing');
       
       // Фильтруем данные - отправляем только нужные поля
@@ -1668,7 +1650,7 @@ function removeProject(id){
   console.log('🗑️ Удаляю объект', id);
   
   // Сначала удаляем из Supabase если подключен
-  if (supabaseClient && syncStatus !== 'offline') {
+  if (supabaseClient) {
     supabaseClient.from('projects').delete().eq('id', id)
       .then(res => {
         if (res.error) {
