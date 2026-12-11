@@ -319,7 +319,7 @@ function setSyncStatus(status) {
 
       <div class="section" id="consumptionSection" style="display:none;">
     <div class="section-head">
-      <span class="section-title">Покупка э/э на ОРЭМ по ГТП · ССК-Урал</span>
+      <span class="section-title" id="consTitle">Покупка э/э на ОРЭМ по ГТП</span>
       <div class="toolbar">
         <button class="addbtn" id="consAddMonthBtn">+ месяц</button>
       </div>
@@ -944,9 +944,13 @@ const CONS_ORDER = ['PSIBSB10','PSIBSB12','PSIBSB13','PSIBSB15','PSIBSBI1','PSIB
 function consCodeKey(p){
   return String(p.code || '').split('-')[0].trim().toUpperCase();
 }
+// Компания, которую показывает вкладка «Потребление ОРЭМ» — та, что выбрана в сайдбаре
+function consCompany(){
+  return (state.activeCompany && COMPANIES.includes(state.activeCompany)) ? state.activeCompany : CONS_COMPANY;
+}
 function consProjects(){
   return state.projects
-    .filter(p => p.company === CONS_COMPANY && p.status === 'on_orem')
+    .filter(p => p.company === consCompany() && p.status === 'on_orem')
     .sort((a, b) => {
       const ia = CONS_ORDER.indexOf(consCodeKey(a));
       const ib = CONS_ORDER.indexOf(consCodeKey(b));
@@ -1013,13 +1017,15 @@ function quarterVals(list, year, q){
 function renderConsumption(){
   const el = document.getElementById('consumptionList');
   const list = consProjects();
+  const ct = document.getElementById('consTitle');
+  if (ct) ct.textContent = 'Покупка э/э на ОРЭМ по ГТП · ' + consCompany();
   fillConsPeriodSelects();
   const months = consPeriodMonths();
   const years = consYears();
   document.getElementById('consChartBox').style.display = list.length ? '' : 'none';
 
   if (!list.length) {
-    el.innerHTML = '<div class="cons-empty">Нет объектов «на ОРЭМ» во вкладке ' + CONS_COMPANY + '</div>';
+    el.innerHTML = '<div class="cons-empty">Нет объектов «на ОРЭМ» у компании ' + consCompany() + '</div>';
     return;
   }
 
@@ -1342,7 +1348,6 @@ function renderSidebar(){
 
   comp.querySelectorAll('[data-company]').forEach(b => b.addEventListener('click', () => {
     state.activeCompany = b.dataset.company;
-    if (state.view === 'consumption') state.view = 'in_process';
     state.selectedId = null;
     render();
   }));
